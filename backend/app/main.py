@@ -1,20 +1,38 @@
-from fastapi import FastAPI
-app=FastAPI(
-    title="Flowforge API",
-    description="All-in-one Automation platform",
-    version="0.1.0"
-    )
+from fastapi import Depends, FastAPI
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.db.session import get_db
+
+app = FastAPI(
+    title=settings.APP_NAME,
+    description="All-in-One Automation Platform",
+    version=settings.APP_VERSION,
+)
+
+
 @app.get("/")
 async def root():
     return {
-        "message": "Welcome to Flowforge API",
-        "status": "healthy",
-        "application": "Flowforge API"
-    }  
+        "message": "Welcome to FlowForge API",
+        "status": "running",
+        "docs": "/docs",
+    }
+
 
 @app.get("/api/v1/health")
 async def health_check():
-    return{
+    return {
         "status": "healthy",
-        "application": "Flowforge API"
+        "application": settings.APP_NAME,
+    }
+
+
+@app.get("/api/v1/health/db")
+async def database_health(db: Session = Depends(get_db)):
+    db.execute(text("SELECT 1"))
+    return {
+        "status": "healthy",
+        "database": "connected",
     }
