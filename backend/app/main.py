@@ -3,6 +3,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.api.auth import router as auth_router
+from app.api.workflows import router as workflows_router
 from app.core.config import settings
 from app.db.session import get_db
 
@@ -13,6 +14,7 @@ app = FastAPI(
 )
 
 app.include_router(auth_router)
+app.include_router(workflows_router)
 
 
 @app.get("/")

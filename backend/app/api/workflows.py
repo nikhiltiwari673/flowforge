@@ -1,0 +1,110 @@
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+
+from app.api.auth import get_current_user
+from app.db.session import get_db
+from app.models.user import User
+from app.models.workflow import Workflow
+from app.schemas.workflow import WorkflowCreate, WorkflowResponse, WorkflowUpdate
+
+router = APIRouter(prefix="/api/v1/workflows", tags=["Workflows"])
+
+
+@router.post("", response_model=WorkflowResponse, status_code=status.HTTP_201_CREATED)
+def create_workflow(
+    workflow_in: WorkflowCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    workflow = Workflow(
+        owner_id=current_user.id,
+        name=workflow_in.name,
+        description=workflow_in.description,
+    )
+    db.add(workflow)
+    db.commit()
+    db.refresh(workflow)
+    return workflow
+
+
+@router.get("", response_model=list[WorkflowResponse])
+def list_workflows(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return (
+        db.query(Workflow)
+        .filter(Workflow.owner_id == current_user.id)
+        .order_by(Workflow.created_at.desc())
+        .all()
+    )
+
+
+@router.get("/{workflow_id}", response_model=WorkflowResponse)
+def get_workflow(
+    workflow_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    workflow = (
+        db.query(Workflow)
+        .filter(Workflow.id == workflow_id, Workflow.owner_id == current_user.id)
+        .first()
+    )
+    if not workflow:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Workflow not found",
+        )
+    return workflow
+
+
+@router.patch("/{workflow_id}", response_model=WorkflowResponse)
+def update_workflow(
+    workflow_id: uuid.UUID,
+    workflow_in: WorkflowUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    workflow = (
+        db.query(Workflow)
+        .filter(Workflow.id == workflow_id, Workflow.owner_id == current_user.id)
+        .first()
+    )
+    if not workflow:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Workflow not found",
+        )
+
+    update_data = workflow_in.model_dump(exclude_unset=True)
+    for field, value in update_data.items():
+        setattr(workflow, field, value)
+
+    db.commit()
+    db.refresh(workflow)
+    return workflow
+
+
+@router.delete("/{workflow_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_workflow(
+    workflow_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    workflow = (
+        db.query(Workflow)
+        .filter(Workflow.id == workflow_id, Workflow.owner_id == current_user.id)
+        .first()
+    )
+    if not workflow:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Workflow not found",
+        )
+
+    db.delete(workflow)
+    db.commit()
+    return None
