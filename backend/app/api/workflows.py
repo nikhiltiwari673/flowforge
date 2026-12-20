@@ -9,6 +9,10 @@ from app.models.user import User
 from app.models.workflow import Workflow
 from app.schemas.workflow import WorkflowCreate, WorkflowResponse, WorkflowUpdate
 
+from app.models.workflow_run import WorkflowRun
+from app.schemas.workflow_run import WorkflowRunResponse
+from app.tasks.workflow_tasks import execute_workflow_task
+
 router = APIRouter(prefix="/api/v1/workflows", tags=["Workflows"])
 
 
@@ -108,3 +112,88 @@ def delete_workflow(
     db.delete(workflow)
     db.commit()
     return None
+
+@router.post(
+    "/{workflow_id}/run",
+    response_model=WorkflowRunResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def trigger_workflow_run(
+    workflow_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    workflow = (
+        db.query(Workflow)
+        .filter(Workflow.id == workflow_id, Workflow.owner_id == current_user.id)
+        .first()
+    )
+    if not workflow:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Workflow not found",
+        )
+
+    run = WorkflowRun(
+        workflow_id=workflow.id,
+        owner_id=current_user.id,
+        status="pending",
+    )
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+
+    execute_workflow_task.delay(str(run.id))
+    return run
+
+
+@router.get("/{workflow_id}/runs", response_model=list[WorkflowRunResponse])
+def list_workflow_runs(
+    workflow_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    workflow = (
+        db.query(Workflow)
+        .filter(Workflow.id == workflow_id, Workflow.owner_id == current_user.id)
+        .first()
+    )
+    if not workflow:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Workflow not found",
+        )
+
+    return (
+        db.query(WorkflowRun)
+        .filter(
+            WorkflowRun.workflow_id == workflow.id,
+            WorkflowRun.owner_id == current_user.id,
+        )
+        .order_by(WorkflowRun.created_at.desc())
+        .all()
+    )
+
+
+@router.get("/{workflow_id}/runs/{run_id}", response_model=WorkflowRunResponse)
+def get_workflow_run(
+    workflow_id: uuid.UUID,
+    run_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    run = (
+        db.query(WorkflowRun)
+        .filter(
+            WorkflowRun.id == run_id,
+            WorkflowRun.workflow_id == workflow_id,
+            WorkflowRun.owner_id == current_user.id,
+        )
+        .first()
+    )
+    if not run:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Workflow run not found",
+        )
+    return run
