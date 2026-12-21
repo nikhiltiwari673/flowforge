@@ -15,17 +15,17 @@ from app.tasks.workflow_tasks import execute_workflow_task
 
 router = APIRouter(prefix="/api/v1/workflows", tags=["Workflows"])
 
-
 @router.post("", response_model=WorkflowResponse, status_code=status.HTTP_201_CREATED)
 def create_workflow(
-    workflow_in: WorkflowCreate,
+    payload: WorkflowCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     workflow = Workflow(
         owner_id=current_user.id,
-        name=workflow_in.name,
-        description=workflow_in.description,
+        name=payload.name,
+        description=payload.description,
+        steps=[step.model_dump() for step in payload.steps],
     )
     db.add(workflow)
     db.commit()
@@ -68,7 +68,7 @@ def get_workflow(
 @router.patch("/{workflow_id}", response_model=WorkflowResponse)
 def update_workflow(
     workflow_id: uuid.UUID,
-    workflow_in: WorkflowUpdate,
+    payload: WorkflowUpdate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -83,7 +83,7 @@ def update_workflow(
             detail="Workflow not found",
         )
 
-    update_data = workflow_in.model_dump(exclude_unset=True)
+    update_data = payload.model_dump(exclude_unset=True)
     for field, value in update_data.items():
         setattr(workflow, field, value)
 

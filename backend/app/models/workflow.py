@@ -1,7 +1,9 @@
 import uuid
 from datetime import datetime, timezone
+from typing import Any
 
 from sqlalchemy import DateTime, ForeignKey, String, Text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -30,6 +32,12 @@ class Workflow(Base):
     status: Mapped[str] = mapped_column(
         String(30),
         default="draft",
+        nullable=False,
+    )
+    steps: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB,
+        default=list,
+        server_default="[]",
         nullable=False,
     )
     created_at: Mapped[datetime] = mapped_column(

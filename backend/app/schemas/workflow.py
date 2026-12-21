@@ -1,21 +1,27 @@
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-WorkflowStatus = Literal["draft", "active", "paused", "archived"]
+
+class WorkflowStep(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    type: Literal["log", "delay", "http_request"]
+    config: dict[str, Any] = Field(default_factory=dict)
 
 
 class WorkflowCreate(BaseModel):
-    name: str = Field(min_length=2, max_length=150)
-    description: str | None = Field(default=None, max_length=2000)
+    name: str = Field(..., min_length=1, max_length=150)
+    description: str | None = None
+    steps: list[WorkflowStep] = Field(default_factory=list)
 
 
 class WorkflowUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=2, max_length=150)
-    description: str | None = Field(default=None, max_length=2000)
-    status: WorkflowStatus | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=150)
+    description: str | None = None
+    status: Literal["draft", "active", "paused"] | None = None
+    steps: list[WorkflowStep] | None = None
 
 
 class WorkflowResponse(BaseModel):
@@ -24,6 +30,7 @@ class WorkflowResponse(BaseModel):
     name: str
     description: str | None
     status: str
+    steps: list[dict[str, Any]]
     created_at: datetime
     updated_at: datetime
 
