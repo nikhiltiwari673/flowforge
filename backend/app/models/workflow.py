@@ -1,3 +1,4 @@
+import secrets
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -7,6 +8,10 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
+
+
+def generate_webhook_token() -> str:
+    return secrets.token_urlsafe(32)
 
 
 class Workflow(Base):
@@ -39,6 +44,13 @@ class Workflow(Base):
         default=list,
         server_default="[]",
         nullable=False,
+    )
+    webhook_token: Mapped[str | None] = mapped_column(
+        String(64),
+        unique=True,
+        index=True,
+        default=generate_webhook_token,
+        nullable=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

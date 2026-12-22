@@ -1,4 +1,5 @@
 import uuid
+import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
@@ -197,3 +198,24 @@ def get_workflow_run(
             detail="Workflow run not found",
         )
     return run
+@router.post("/{workflow_id}/webhook/rotate", response_model=WorkflowResponse)
+def rotate_webhook_token(
+    workflow_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    workflow = (
+        db.query(Workflow)
+        .filter(Workflow.id == workflow_id, Workflow.owner_id == current_user.id)
+        .first()
+    )
+    if not workflow:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Workflow not found",
+        )
+
+    workflow.webhook_token = secrets.token_urlsafe(32)
+    db.commit()
+    db.refresh(workflow)
+    return workflow

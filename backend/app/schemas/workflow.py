@@ -23,7 +23,6 @@ class WorkflowUpdate(BaseModel):
     status: Literal["draft", "active", "paused"] | None = None
     steps: list[WorkflowStep] | None = None
 
-
 class WorkflowResponse(BaseModel):
     id: uuid.UUID
     owner_id: uuid.UUID
@@ -31,6 +30,7 @@ class WorkflowResponse(BaseModel):
     description: str | None
     status: str
     steps: list[dict[str, Any]]
+    webhook_token: str | None = None
     created_at: datetime
     updated_at: datetime
 

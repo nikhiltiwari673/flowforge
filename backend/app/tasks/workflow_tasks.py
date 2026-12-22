@@ -43,7 +43,10 @@ def _execute_step(step: dict) -> str:
 
 
 @celery_app.task(name="execute_workflow_task")
-def execute_workflow_task(run_id: str) -> dict[str, str]:
+def execute_workflow_task(
+    run_id: str,
+    trigger_payload: dict | None = None,
+) -> dict[str, str]:
     db = SessionLocal()
     run = None
     try:
@@ -66,6 +69,8 @@ def execute_workflow_task(run_id: str) -> dict[str, str]:
         run.status = "running"
         run.started_at = datetime.now(timezone.utc)
         run.logs = f"[INFO] Started workflow '{workflow.name}' ({len(workflow.steps)} steps)\n"
+        if trigger_payload is not None:
+            run.logs += f"[INFO] Trigger payload: {trigger_payload}\n"
         db.commit()
 
         for idx, step in enumerate(workflow.steps, start=1):
