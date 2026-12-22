@@ -52,6 +52,7 @@ def trigger_workflow_via_webhook(
         workflow_id=workflow.id,
         owner_id=workflow.owner_id,
         status="pending",
+        trigger_payload=payload,
     )
     db.add(run)
     db.commit()

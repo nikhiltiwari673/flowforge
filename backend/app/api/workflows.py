@@ -27,6 +27,7 @@ def create_workflow(
         name=payload.name,
         description=payload.description,
         steps=[step.model_dump() for step in payload.steps],
+        max_retries=payload.max_retries,
     )
     db.add(workflow)
     db.commit()
@@ -219,3 +220,51 @@ def rotate_webhook_token(
     db.commit()
     db.refresh(workflow)
     return workflow
+
+@router.post(
+    "/{workflow_id}/runs/{run_id}/retry",
+    response_model=WorkflowRunResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def retry_failed_workflow_run(
+    workflow_id: uuid.UUID,
+    run_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    old_run = (
+        db.query(WorkflowRun)
+        .filter(
+            WorkflowRun.id == run_id,
+            WorkflowRun.workflow_id == workflow_id,
+            WorkflowRun.owner_id == current_user.id,
+        )
+        .first()
+    )
+    if not old_run:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Workflow run not found",
+        )
+
+    if old_run.status != "failed":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only failed runs can be retried",
+        )
+
+    new_run = WorkflowRun(
+        workflow_id=old_run.workflow_id,
+        owner_id=current_user.id,
+        status="pending",
+        trigger_payload=old_run.trigger_payload,
+    )
+    db.add(new_run)
+    db.commit()
+    db.refresh(new_run)
+
+    execute_workflow_task.delay(
+        str(new_run.id),
+        trigger_payload=new_run.trigger_payload,
+    )
+    return new_run

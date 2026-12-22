@@ -8,7 +8,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
-
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
 
 def generate_webhook_token() -> str:
     return secrets.token_urlsafe(32)
@@ -61,5 +61,11 @@ class Workflow(Base):
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+    max_retries: Mapped[int] = mapped_column(
+        Integer,
+        default=2,
+        server_default="2",
         nullable=False,
     )

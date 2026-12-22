@@ -37,18 +37,24 @@ def _execute_step(step: dict) -> str:
                 json=config.get("body"),
                 headers=config.get("headers"),
             )
+        if response.status_code >= 400:
+            raise RuntimeError(
+                f"Step '{step_name}' received HTTP {response.status_code} from {url}"
+            )
         return f"[HTTP] {step_name}: {method} {url} -> {response.status_code}"
 
     raise ValueError(f"Unsupported step type: {step_type}")
 
 
-@celery_app.task(name="execute_workflow_task")
+@celery_app.task(bind=True, name="execute_workflow_task")
 def execute_workflow_task(
+    self,
     run_id: str,
     trigger_payload: dict | None = None,
 ) -> dict[str, str]:
     db = SessionLocal()
     run = None
+    workflow = None
     try:
         run = (
             db.query(WorkflowRun)
@@ -66,11 +72,21 @@ def execute_workflow_task(
         if not workflow:
             raise ValueError("Parent workflow not found")
 
+        run.attempt = (run.attempt or 0) + 1
+        if run.attempt == 1:
+            run.started_at = datetime.now(timezone.utc)
+            run.logs = ""
+
         run.status = "running"
-        run.started_at = datetime.now(timezone.utc)
-        run.logs = f"[INFO] Started workflow '{workflow.name}' ({len(workflow.steps)} steps)\n"
-        if trigger_payload is not None:
-            run.logs += f"[INFO] Trigger payload: {trigger_payload}\n"
+        run.logs = (
+            (run.logs or "")
+            + f"[INFO] Attempt {run.attempt}: Started workflow '{workflow.name}' ({len(workflow.steps)} steps)\n"
+        )
+        effective_payload = (
+            trigger_payload if trigger_payload is not None else run.trigger_payload
+        )
+        if effective_payload is not None and run.attempt == 1:
+            run.logs += f"[INFO] Trigger payload: {effective_payload}\n"
         db.commit()
 
         for idx, step in enumerate(workflow.steps, start=1):
@@ -86,9 +102,25 @@ def execute_workflow_task(
         return {"status": "completed", "run_id": run_id}
 
     except Exception as exc:
+        retry_count = self.request.retries
+        max_retries = workflow.max_retries if workflow is not None else 0
+
+        if run is not None and retry_count < max_retries:
+            countdown = 2 ** (retry_count + 1)  # 2s, 4s, 8s...
+            run.status = "retrying"
+            run.logs = (
+                (run.logs or "")
+                + f"[WARN] Attempt {run.attempt} failed: {exc}. Retrying in {countdown}s...\n"
+            )
+            db.commit()
+            return self.retry(exc=exc, countdown=countdown, max_retries=max_retries)
+
         if run is not None:
             run.status = "failed"
-            run.logs = (run.logs or "") + f"[ERROR] Execution failed: {exc}\n"
+            run.logs = (
+                (run.logs or "")
+                + f"[ERROR] Execution failed after {run.attempt} attempt(s): {exc}\n"
+            )
             run.completed_at = datetime.now(timezone.utc)
             db.commit()
         raise
