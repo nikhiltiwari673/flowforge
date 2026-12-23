@@ -9,6 +9,8 @@ from app.db.session import get_db
 
 from app.api.webhooks import router as webhooks_router
 
+from app.api.analytics import router as analytics_router
+
 app = FastAPI(
     title=settings.APP_NAME,
     description="All-in-One Automation Platform",
@@ -18,6 +20,7 @@ app = FastAPI(
 app.include_router(auth_router)
 app.include_router(workflows_router)
 app.include_router(webhooks_router)
+app.include_router(analytics_router)
 
 @app.get("/")
 async def root():

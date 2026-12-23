@@ -15,6 +15,9 @@ from app.schemas.workflow_run import WorkflowRunResponse
 from app.tasks.workflow_tasks import execute_workflow_task
 from app.core.cron import compute_next_run
 
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from app.core.rate_limit import check_rate_limit
+
 
 router = APIRouter(prefix="/api/v1/workflows", tags=["Workflows"])
 
@@ -130,6 +133,7 @@ def delete_workflow(
 )
 def trigger_workflow_run(
     workflow_id: uuid.UUID,
+    response: Response,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -144,6 +148,14 @@ def trigger_workflow_run(
             detail="Workflow not found",
         )
 
+    remaining, _ = check_rate_limit(
+        key=f"manual:{current_user.id}:{workflow_id}",
+        limit=10,
+        window_seconds=60,
+    )
+    response.headers["X-RateLimit-Limit"] = "10"
+    response.headers["X-RateLimit-Remaining"] = str(remaining)
+
     run = WorkflowRun(
         workflow_id=workflow.id,
         owner_id=current_user.id,
@@ -155,7 +167,6 @@ def trigger_workflow_run(
 
     execute_workflow_task.delay(str(run.id))
     return run
-
 
 @router.get("/{workflow_id}/runs", response_model=list[WorkflowRunResponse])
 def list_workflow_runs(
