@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import httpx
 
 from app.core.celery_app import celery_app
+from app.core.cron import compute_next_run
 from app.db.session import SessionLocal
 from app.models.workflow import Workflow
 from app.models.workflow_run import WorkflowRun
@@ -106,7 +107,7 @@ def execute_workflow_task(
         max_retries = workflow.max_retries if workflow is not None else 0
 
         if run is not None and retry_count < max_retries:
-            countdown = 2 ** (retry_count + 1)  # 2s, 4s, 8s...
+            countdown = 2 ** (retry_count + 1)
             run.status = "retrying"
             run.logs = (
                 (run.logs or "")
@@ -124,5 +125,47 @@ def execute_workflow_task(
             run.completed_at = datetime.now(timezone.utc)
             db.commit()
         raise
+    finally:
+        db.close()
+
+
+@celery_app.task(name="dispatch_scheduled_workflows")
+def dispatch_scheduled_workflows() -> dict[str, int]:
+    db = SessionLocal()
+    dispatched = 0
+    try:
+        now = datetime.now(timezone.utc)
+        due_workflows = (
+            db.query(Workflow)
+            .filter(
+                Workflow.status == "active",
+                Workflow.schedule_cron.isnot(None),
+                Workflow.next_run_at.isnot(None),
+                Workflow.next_run_at <= now,
+            )
+            .with_for_update(skip_locked=True)
+            .all()
+        )
+
+        run_ids: list[str] = []
+        for wf in due_workflows:
+            run = WorkflowRun(
+                workflow_id=wf.id,
+                owner_id=wf.owner_id,
+                status="pending",
+                trigger_payload={"trigger": "cron", "schedule": wf.schedule_cron},
+            )
+            db.add(run)
+            db.flush()
+            wf.next_run_at = compute_next_run(wf.schedule_cron, now)
+            run_ids.append(str(run.id))
+            dispatched += 1
+
+        db.commit()
+
+        for run_id in run_ids:
+            execute_workflow_task.delay(run_id)
+
+        return {"dispatched": dispatched}
     finally:
         db.close()

@@ -13,6 +13,8 @@ from app.schemas.workflow import WorkflowCreate, WorkflowResponse, WorkflowUpdat
 from app.models.workflow_run import WorkflowRun
 from app.schemas.workflow_run import WorkflowRunResponse
 from app.tasks.workflow_tasks import execute_workflow_task
+from app.core.cron import compute_next_run
+
 
 router = APIRouter(prefix="/api/v1/workflows", tags=["Workflows"])
 
@@ -28,6 +30,8 @@ def create_workflow(
         description=payload.description,
         steps=[step.model_dump() for step in payload.steps],
         max_retries=payload.max_retries,
+        schedule_cron=payload.schedule_cron,
+    next_run_at=None,
     )
     db.add(workflow)
     db.commit()
@@ -88,7 +92,11 @@ def update_workflow(
     update_data = payload.model_dump(exclude_unset=True)
     for field, value in update_data.items():
         setattr(workflow, field, value)
-
+    if "schedule_cron" in update_data or "status" in update_data:
+        if workflow.status == "active" and workflow.schedule_cron:
+            workflow.next_run_at = compute_next_run(workflow.schedule_cron)
+        else:
+            workflow.next_run_at = None
     db.commit()
     db.refresh(workflow)
     return workflow

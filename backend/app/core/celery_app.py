@@ -16,3 +16,9 @@ celery_app.conf.update(
     timezone="UTC",
     enable_utc=True,
 )
+celery_app.conf.beat_schedule = {
+    "dispatch-scheduled-workflows-every-minute": {
+        "task": "dispatch_scheduled_workflows",
+        "schedule": 60.0,
+    }
+}

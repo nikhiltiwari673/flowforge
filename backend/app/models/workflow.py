@@ -52,6 +52,15 @@ class Workflow(Base):
         default=generate_webhook_token,
         nullable=True,
     )
+    schedule_cron: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+    next_run_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        index=True,
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
